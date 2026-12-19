@@ -141,6 +141,24 @@ int main()
     ok &= expect_exit_code(text_result, 0, "text output");
     ok &= expect_contains(text_result, "sha256: " + expected_hash, "text output digest");
 
+    const auto all_hashes_result = run_command(binary + " " + sample_arg, output_file);
+    ok &= expect_exit_code(all_hashes_result, 0, "default all hashes");
+    for (const std::string &hash_name : {"md5", "sha1", "sha224", "sha256", "sha384", "sha512", "crc32", "crc64"})
+    {
+        ok &= expect_contains(all_hashes_result, std::string(hash_name) + ": ", "default all hashes output");
+    }
+
+    const auto ordered_result = run_command(binary + " --hash md5,sha256 " + sample_arg, output_file);
+    ok &= expect_exit_code(ordered_result, 0, "ordered hashes");
+    const std::size_t md5_position = ordered_result.output.find("md5: ");
+    const std::size_t sha256_position = ordered_result.output.find("sha256: ");
+    if (md5_position == std::string::npos || sha256_position == std::string::npos || md5_position > sha256_position)
+    {
+        std::cerr << "ordered hashes: expected md5 output before sha256 output\n--- output ---\n"
+                  << ordered_result.output << "\n";
+        ok = false;
+    }
+
     const std::vector<std::pair<std::string, std::string>> failure_cases = {
         {"--hash CRC32 missing.txt", "missing file"},
         {"--compare hashfile.txt " + sample_arg, "missing compare hashfile"},

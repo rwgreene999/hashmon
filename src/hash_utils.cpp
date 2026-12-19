@@ -1,6 +1,7 @@
 #include "hash_utils.h"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <filesystem>
 #include <fstream>
@@ -22,9 +23,32 @@ namespace hashmon
             throw std::runtime_error("Unable to open file: " + path);
         }
 
-        return std::vector<unsigned char>(
-            std::istreambuf_iterator<char>(input),
-            std::istreambuf_iterator<char>());
+        std::vector<unsigned char> data;
+        std::error_code ec;
+        const std::uintmax_t file_size = fs::file_size(path, ec);
+        if (!ec && file_size > 0)
+        {
+            data.reserve(static_cast<std::size_t>(file_size));
+        }
+
+        std::array<char, 64 * 1024> buffer{};
+        while (input)
+        {
+            input.read(buffer.data(), static_cast<std::streamsize>(buffer.size()));
+            const std::streamsize bytes_read = input.gcount();
+            if (bytes_read > 0)
+            {
+                const auto *begin = reinterpret_cast<const unsigned char *>(buffer.data());
+                data.insert(data.end(), begin, begin + bytes_read);
+            }
+        }
+
+        if (!input.eof())
+        {
+            throw std::runtime_error("Unable to read file: " + path);
+        }
+
+        return data;
     }
 
     std::string hex_encode(const std::vector<unsigned char> &bytes)

@@ -90,6 +90,8 @@ constructed in VS-Code by copilot (because Claude said I was out of my quota)
       - I allowed the test croutines to use openssh for comparision 
 - DONE: TestingUpdate "Validated some of the test, added more test to handle CLI errors"  
 - DONE: FixSha256 Bug fix: shr256 was corrupted on the last build, stale binaries allowed passing of test cases 
+- DONE: Opencode/Deepseek Fixed test cases created by copilot to catch errors, enhance testing. 
+- DONE: Performace load file once, run multiple threads for each of the hash types. 
 
 
 ## Build process:
@@ -98,7 +100,7 @@ constructed in VS-Code by copilot (because Claude said I was out of my quota)
 
 ```
     cd /hashmon
-    rm -rf build && cmake -S . -B build && cmake --build build -j2 && ctest --test-dir build --output-on-failure
+    rm -rf build && cmake -S . -B build && cmake --build build -j"$(nproc)" && ctest --test-dir build --output-on-failure
 ```    
 
 
