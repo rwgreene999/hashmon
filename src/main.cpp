@@ -78,6 +78,49 @@ namespace
         return true;
     }
 
+    bool is_supported_hash(const std::string &hash_name)
+    {
+        return hash_name == "md5" || hash_name == "sha1" || hash_name == "sha224" ||
+               hash_name == "sha256" || hash_name == "sha384" || hash_name == "sha512" ||
+               hash_name == "crc32" || hash_name == "crc64";
+    }
+
+    std::size_t expected_digest_hex_length(const std::string &hash_name)
+    {
+        if (hash_name == "md5")
+            return 32;
+        if (hash_name == "sha1")
+            return 40;
+        if (hash_name == "sha224")
+            return 56;
+        if (hash_name == "sha256")
+            return 64;
+        if (hash_name == "sha384")
+            return 96;
+        if (hash_name == "sha512")
+            return 128;
+        if (hash_name == "crc32")
+            return 8;
+        if (hash_name == "crc64")
+            return 16;
+        return 0;
+    }
+
+    enum class CompareState
+    {
+        NotCompared,
+        Match,
+        Mismatch,
+        NoExpected
+    };
+
+    struct HashResult
+    {
+        std::string name;
+        std::string value;
+        CompareState compare_state = CompareState::NotCompared;
+    };
+
     std::string extract_expected_hash_for_file(const std::string &path, const std::string &hash_name, const std::vector<std::string> &hash_lines)
     {
         const std::string target_name = fs::path(path).filename().string();
@@ -97,7 +140,7 @@ namespace
                 const std::string lower_left = hashmon::lowercase(left);
                 const bool has_hash_name = lower_left.find(normalized_hash_name) != std::string::npos;
                 const bool has_file_name = lower_left.find(target_name) != std::string::npos || trimmed.find(target_name) != std::string::npos;
-                if ((has_hash_name && has_file_name) || (has_hash_name && right.size() >= 8) || (lower_left == normalized_hash_name))
+                if ((has_hash_name && has_file_name) || (lower_left == normalized_hash_name))
                 {
                     if (!right.empty())
                         return right;
@@ -145,54 +188,67 @@ namespace
         return "";
     }
 
-    void print_text_results(const std::string &path, const std::vector<std::string> &hashes, const std::vector<std::pair<std::string, std::string>> &results,
-                            const std::string &compare_target, const std::vector<std::string> &hash_lines,
-                            const std::string &direct_expected_hash = "", const std::string &direct_expected_algorithm = "")
+    CompareState evaluate_compare_state(const std::string &path, const std::string &hash_name, const std::string &hash_value,
+                                         const std::string &compare_target, const std::vector<std::string> &hash_lines,
+                                         const std::string &direct_expected_hash, const std::string &direct_expected_algorithm)
+    {
+        if (compare_target.empty())
+            return CompareState::NotCompared;
+
+        std::string expected;
+        if (fs::exists(compare_target))
+        {
+            expected = extract_expected_hash_for_file(path, hash_name, hash_lines);
+            if (expected.empty())
+                return CompareState::NoExpected;
+        }
+        else if (!direct_expected_hash.empty() && (direct_expected_algorithm.empty() || hash_name == direct_expected_algorithm))
+        {
+            expected = direct_expected_hash;
+        }
+        else
+        {
+            return CompareState::NotCompared;
+        }
+
+        return hashmon::lowercase(hash_value) == hashmon::lowercase(hashmon::trim(expected))
+                   ? CompareState::Match
+                   : CompareState::Mismatch;
+    }
+
+    void print_text_results(const std::string &path, const std::vector<HashResult> &results)
     {
         std::cout << "File: " << path << "\n";
-        for (const auto &[hash_name, hash_value] : results)
+        for (const auto &result : results)
         {
-            std::string expected = "";
-            bool has_expected = false;
-            if (!compare_target.empty())
-            {
-                if (fs::exists(compare_target))
-                {
-                    expected = extract_expected_hash_for_file(path, hash_name, hash_lines);
-                    has_expected = true;
-                }
-                else if (!direct_expected_hash.empty() && (direct_expected_algorithm.empty() || hash_name == direct_expected_algorithm))
-                {
-                    expected = direct_expected_hash;
-                    has_expected = true;
-                }
-            }
-            std::cout << hash_name << ": " << hash_value;
-            if (has_expected)
-            {
-                std::cout << "  [" << (hashmon::lowercase(hash_value) == hashmon::lowercase(hashmon::trim(expected)) ? "MATCH" : "NO MATCH") << "]";
-            }
+            std::cout << result.name << ": " << result.value;
+            if (result.compare_state == CompareState::Match)
+                std::cout << "  [MATCH]";
+            else if (result.compare_state == CompareState::Mismatch)
+                std::cout << "  [NO MATCH]";
+            else if (result.compare_state == CompareState::NoExpected)
+                std::cout << "  [NO EXPECTED HASH]";
             std::cout << "\n";
         }
     }
 
-    void print_json_results(const std::string &path, const std::vector<std::pair<std::string, std::string>> &results)
+    void print_json_results(const std::string &path, const std::vector<HashResult> &results)
     {
         std::cout << "{\n  \"file\": \"" << path << "\",\n  \"hashes\": {\n";
         for (std::size_t i = 0; i < results.size(); ++i)
         {
-            const auto &[hash_name, hash_value] = results[i];
-            std::cout << "    \"" << hash_name << "\": \"" << hash_value << "\"" << (i + 1 < results.size() ? "," : "") << "\n";
+            const auto &result = results[i];
+            std::cout << "    \"" << result.name << "\": \"" << result.value << "\"" << (i + 1 < results.size() ? "," : "") << "\n";
         }
         std::cout << "  }\n}\n";
     }
 
-    void print_csv_results(const std::string &path, const std::vector<std::pair<std::string, std::string>> &results)
+    void print_csv_results(const std::string &path, const std::vector<HashResult> &results)
     {
         std::cout << "file,hash,value\n";
-        for (const auto &[hash_name, hash_value] : results)
+        for (const auto &result : results)
         {
-            std::cout << path << "," << hash_name << "," << hash_value << "\n";
+            std::cout << path << "," << result.name << "," << result.value << "\n";
         }
     }
 
@@ -239,9 +295,9 @@ int main(int argc, char **argv)
         std::vector<std::string> hash_lines;
         std::string direct_expected_hash;
         std::string direct_expected_algorithm;
-        if (!options.compare_target.empty())
+        const std::string compare_target = hashmon::trim(options.compare_target);
+        if (!compare_target.empty())
         {
-            const std::string compare_target = hashmon::trim(options.compare_target);
             if (fs::exists(compare_target))
             {
                 if (hashmon::has_wildcard(options.filename))
@@ -260,6 +316,33 @@ int main(int argc, char **argv)
                 {
                     direct_expected_algorithm = hashmon::lowercase(hashmon::trim(compare_target.substr(0, colon_pos)));
                     direct_expected_hash = hashmon::trim(compare_target.substr(colon_pos + 1));
+
+                    if (!is_supported_hash(direct_expected_algorithm))
+                    {
+                        std::cerr << "Unsupported hash algorithm in --compare: " << direct_expected_algorithm << "\n";
+                        return 1;
+                    }
+                    if (direct_expected_hash.empty())
+                    {
+                        std::cerr << "Missing hash value in --compare\n";
+                        return 1;
+                    }
+                    if (!looks_like_hex_digest(direct_expected_hash))
+                    {
+                        std::cerr << "Compare hash value must contain only hexadecimal characters\n";
+                        return 1;
+                    }
+                    const std::size_t expected_length = expected_digest_hex_length(direct_expected_algorithm);
+                    if (direct_expected_hash.size() != expected_length)
+                    {
+                        std::cerr << "Hash length for " << direct_expected_algorithm << " must be " << expected_length << " hexadecimal characters\n";
+                        return 1;
+                    }
+                    if (std::find(hashes_to_run.begin(), hashes_to_run.end(), direct_expected_algorithm) == hashes_to_run.end())
+                    {
+                        std::cerr << "Compare algorithm " << direct_expected_algorithm << " is not included in selected hashes\n";
+                        return 1;
+                    }
                 }
                 else if (looks_like_hex_digest(compare_target))
                 {
@@ -270,6 +353,12 @@ int main(int argc, char **argv)
                     }
                     direct_expected_algorithm = hashmon::lowercase(hashes_to_run[0]);
                     direct_expected_hash = compare_target;
+                    const std::size_t expected_length = expected_digest_hex_length(direct_expected_algorithm);
+                    if (direct_expected_hash.size() != expected_length)
+                    {
+                        std::cerr << "Hash length for " << direct_expected_algorithm << " must be " << expected_length << " hexadecimal characters\n";
+                        return 1;
+                    }
                 }
                 else
                 {
@@ -279,6 +368,7 @@ int main(int argc, char **argv)
             }
         }
 
+        bool all_comparisons_ok = true;
         for (const auto &file_name : file_names)
         {
             std::error_code ec;
@@ -289,16 +379,21 @@ int main(int argc, char **argv)
                 std::cout << "[Working large-file] " << file_name << " (" << format_localized_integer(file_size_kb) << " KB)\n";
             }
 
-            std::vector<std::pair<std::string, std::string>> results;
+            std::vector<HashResult> results;
             for (const auto &hash_name : hashes_to_run)
             {
                 const std::string value = calculate_hash_for(hash_name, file_name);
-                results.emplace_back(hash_name, value);
+                const CompareState compare_state = evaluate_compare_state(file_name, hash_name, value, compare_target, hash_lines, direct_expected_hash, direct_expected_algorithm);
+                if (compare_state == CompareState::Mismatch || compare_state == CompareState::NoExpected)
+                {
+                    all_comparisons_ok = false;
+                }
+                results.push_back({hash_name, value, compare_state});
             }
 
             if (options.format == "text")
             {
-                print_text_results(file_name, hashes_to_run, results, options.compare_target, hash_lines, direct_expected_hash, direct_expected_algorithm);
+                print_text_results(file_name, results);
             }
             else if (options.format == "json")
             {
@@ -310,7 +405,7 @@ int main(int argc, char **argv)
             }
         }
 
-        return 0;
+        return all_comparisons_ok ? 0 : 2;
     }
     catch (const std::exception &ex)
     {
