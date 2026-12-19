@@ -98,8 +98,7 @@ constructed in VS-Code by copilot (because Claude said I was out of my quota)
 
 ```
     cd /hashmon
-    rm -rf build
-    cmake -S . -B build
-    cmake --build build -j2
-    ctest --test-dir build --output-on-failure
-```
+    rm -rf build && cmake -S . -B build && cmake --build build -j2 && ctest --test-dir build --output-on-failure
+```    
+
+

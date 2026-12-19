@@ -1,8 +1,6 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
-#include <openssl/evp.h>
-#include <stdexcept>
 #include <string>
 #include <vector>
 
@@ -29,35 +27,6 @@ static bool check_equal(std::size_t left, std::size_t right, const std::string &
         return false;
     }
     return true;
-}
-
-static std::string openssl_digest(const char *algorithm, const std::vector<unsigned char> &data)
-{
-    const EVP_MD *md = EVP_get_digestbyname(algorithm);
-    if (!md)
-    {
-        throw std::runtime_error("Unsupported OpenSSL digest: " + std::string(algorithm));
-    }
-
-    EVP_MD_CTX *ctx = EVP_MD_CTX_new();
-    if (!ctx)
-    {
-        throw std::runtime_error("Failed to allocate OpenSSL digest context");
-    }
-
-    std::vector<unsigned char> digest(EVP_MAX_MD_SIZE);
-    unsigned int digest_length = 0u;
-    const bool ok = EVP_DigestInit_ex(ctx, md, nullptr) &&
-                    EVP_DigestUpdate(ctx, data.data(), data.size()) &&
-                    EVP_DigestFinal_ex(ctx, digest.data(), &digest_length);
-    EVP_MD_CTX_free(ctx);
-    if (!ok)
-    {
-        throw std::runtime_error("Failed to compute OpenSSL digest for: " + std::string(algorithm));
-    }
-
-    digest.resize(digest_length);
-    return hashmon::hex_encode(digest);
 }
 
 int main()
@@ -122,13 +91,21 @@ int main()
     const auto matches = hashmon::expand_file_pattern((temp_dir / "*.txt").string());
     ok &= !matches.empty();
 
-    const std::vector<unsigned char> openssl_data = {'a', 'b', 'c'};
-    ok &= check_equal(hashmon::md5_bytes(openssl_data), openssl_digest("MD5", openssl_data), "md5 matches OpenSSL");
-    ok &= check_equal(hashmon::sha1_bytes(openssl_data), openssl_digest("SHA1", openssl_data), "sha1 matches OpenSSL");
-    ok &= check_equal(hashmon::sha224_bytes(openssl_data), openssl_digest("SHA224", openssl_data), "sha224 matches OpenSSL");
-    ok &= check_equal(hashmon::sha256_bytes(openssl_data), openssl_digest("SHA256", openssl_data), "sha256 matches OpenSSL");
-    ok &= check_equal(hashmon::sha384_bytes(openssl_data), openssl_digest("SHA384", openssl_data), "sha384 matches OpenSSL");
-    ok &= check_equal(hashmon::sha512_bytes(openssl_data), openssl_digest("SHA512", openssl_data), "sha512 matches OpenSSL");
+    const std::string known_abc_md5 = "900150983cd24fb0d6963f7d28e17f72";
+    const std::string known_abc_sha1 = "a9993e364706816aba3e25717850c26c9cd0d89d";
+    const std::string known_abc_sha224 = "23097d223405d8228642a477bda255b32aadbce4bda0b3f7e36c9da7";
+    const std::string known_abc_sha256 = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    const std::string known_abc_sha384 = "cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7";
+    const std::string known_abc_sha512 = "ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f";
+    const std::string known_abc_crc32 = "352441c2";
+
+    ok &= check_equal(hashmon::md5_bytes(data), known_abc_md5, "md5(abc)");
+    ok &= check_equal(hashmon::sha1_bytes(data), known_abc_sha1, "sha1(abc)");
+    ok &= check_equal(hashmon::sha224_bytes(data), known_abc_sha224, "sha224(abc)");
+    ok &= check_equal(hashmon::sha256_bytes(data), known_abc_sha256, "sha256(abc)");
+    ok &= check_equal(hashmon::sha384_bytes(data), known_abc_sha384, "sha384(abc)");
+    ok &= check_equal(hashmon::sha512_bytes(data), known_abc_sha512, "sha512(abc)");
+    ok &= check_equal(hashmon::crc32_bytes(data), known_abc_crc32, "crc32(abc)");
 
     if (!ok)
     {
