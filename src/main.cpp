@@ -1,10 +1,12 @@
 #include <algorithm>
 #include <cctype>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
+#include <thread>
 #include <vector>
 
 #include "HashAlgorithms.h"
@@ -18,24 +20,24 @@ namespace
 
     constexpr std::uintmax_t kLargeFileWarningBytes = 10 * 1024 * 1024; // 10 MiB
 
-    std::string calculate_hash_for(const std::string &hash_name, const std::string &file_path)
+    std::string calculate_hash_for_bytes(const std::string &hash_name, const std::vector<unsigned char> &data)
     {
         if (hash_name == "md5")
-            return hashmon::md5_file(file_path);
+            return hashmon::md5_bytes(data);
         if (hash_name == "sha1")
-            return hashmon::sha1_file(file_path);
+            return hashmon::sha1_bytes(data);
         if (hash_name == "sha224")
-            return hashmon::sha224_file(file_path);
+            return hashmon::sha224_bytes(data);
         if (hash_name == "sha256")
-            return hashmon::sha256_file(file_path);
+            return hashmon::sha256_bytes(data);
         if (hash_name == "sha384")
-            return hashmon::sha384_file(file_path);
+            return hashmon::sha384_bytes(data);
         if (hash_name == "sha512")
-            return hashmon::sha512_file(file_path);
+            return hashmon::sha512_bytes(data);
         if (hash_name == "crc32")
-            return hashmon::crc32_file(file_path);
+            return hashmon::crc32_bytes(data);
         if (hash_name == "crc64")
-            return hashmon::crc64_file(file_path);
+            return hashmon::crc64_bytes(data);
         throw std::runtime_error("Unsupported hash: " + hash_name);
     }
 
@@ -379,10 +381,46 @@ int main(int argc, char **argv)
                 std::cout << "[Working large-file] " << file_name << " (" << format_localized_integer(file_size_kb) << " KB)\n";
             }
 
-            std::vector<HashResult> results;
-            for (const auto &hash_name : hashes_to_run)
+            const std::vector<unsigned char> file_bytes = hashmon::read_file_bytes(file_name);
+
+            std::vector<std::string> hash_values(hashes_to_run.size());
+            std::vector<std::exception_ptr> hash_errors(hashes_to_run.size());
+            std::vector<std::thread> workers;
+            workers.reserve(hashes_to_run.size());
+
+            for (std::size_t i = 0; i < hashes_to_run.size(); ++i)
             {
-                const std::string value = calculate_hash_for(hash_name, file_name);
+                workers.emplace_back([&, i]()
+                                     {
+                    try
+                    {
+                        hash_values[i] = calculate_hash_for_bytes(hashes_to_run[i], file_bytes);
+                    }
+                    catch (...)
+                    {
+                        hash_errors[i] = std::current_exception();
+                    } });
+            }
+
+            for (auto &worker : workers)
+            {
+                worker.join();
+            }
+
+            for (const auto &error : hash_errors)
+            {
+                if (error)
+                {
+                    std::rethrow_exception(error);
+                }
+            }
+
+            std::vector<HashResult> results;
+            results.reserve(hashes_to_run.size());
+            for (std::size_t i = 0; i < hashes_to_run.size(); ++i)
+            {
+                const std::string &hash_name = hashes_to_run[i];
+                const std::string &value = hash_values[i];
                 const CompareState compare_state = evaluate_compare_state(file_name, hash_name, value, compare_target, hash_lines, direct_expected_hash, direct_expected_algorithm);
                 if (compare_state == CompareState::Mismatch || compare_state == CompareState::NoExpected)
                 {

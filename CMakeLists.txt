@@ -5,7 +5,12 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+    set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
+endif()
+
 include(CTest)
+find_package(Threads REQUIRED)
 
 set(HASHMON_SOURCES
     src/main.cpp
@@ -23,6 +28,7 @@ set(HASHMON_SOURCES
 
 add_executable(hashmon ${HASHMON_SOURCES})
 target_include_directories(hashmon PRIVATE src src/hashes)
+target_link_libraries(hashmon PRIVATE Threads::Threads)
 target_compile_features(hashmon PRIVATE cxx_std_17)
 
 if(BUILD_TESTING)
