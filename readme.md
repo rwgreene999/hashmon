@@ -89,6 +89,7 @@ constructed in VS-Code by copilot (because Claude said I was out of my quota)
       - It also require openssh for building, which most machines will have, but still it bugged me
       - I allowed the test croutines to use openssh for comparision 
 - DONE: TestingUpdate "Validated some of the test, added more test to handle CLI errors"  
+- DONE: FixSha256 Bug fix: shr256 was corrupted on the last build, stale binaries allowed passing of test cases 
 
 
 ## Build process:
